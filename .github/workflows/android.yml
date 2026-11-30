@@ -1,5 +1,5 @@
 
-name: GAMER KING Android APK
+name: GAMER KING APK Builder
 
 on:
   workflow_dispatch:
@@ -10,13 +10,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: gamer-king-android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Build GAMER KING APK
+    name: Build Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -30,53 +26,47 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK and NDK
+      - name: Locate Android SDK
         shell: bash
         run: |
-          set -euo pipefail
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          test -d "$ANDROID_HOME/cmdline-tools"
+          find "$ANDROID_HOME/cmdline-tools" \
+            -name sdkmanager -type f
 
-          SDKMANAGER="$(command -v sdkmanager || true)"
+      - name: Install Android Packages
+        shell: bash
+        run: |
+          set -e
+
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -name sdkmanager -type f | sort -V | tail -1)
 
           if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
-              -type f -name sdkmanager | sort -V | tail -n 1)"
-          fi
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
+            echo "SDK Manager not found"
             exit 1
           fi
 
           yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" --licenses \
-            >/dev/null 2>&1 || true
+            --sdk_root="$ANDROID_HOME" --licenses || true
 
           "$SDKMANAGER" \
             --sdk_root="$ANDROID_HOME" \
-            --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;25.2.9519653"
 
-      - name: Verify Android Environment
-        shell: bash
+      - name: Verify Project
         run: |
-          java -version
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          test -d "$ANDROID_HOME/platforms/android-35"
-          test -d "$ANDROID_HOME/ndk/25.2.9519653"
-          test -f loader/app/src/main/jni/Android.mk
           test -f loader/gradlew
+          test -f loader/settings.gradle
+          test -f loader/build.gradle
 
-      - name: Create Temporary Debug Signing Key
-        shell: bash
+      - name: Create Debug Signing Key
+        working-directory: loader
         run: |
-          cd loader
-
           keytool -genkeypair -v \
             -keystore ci-debug.keystore \
             -storepass android \
@@ -87,41 +77,32 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-          cat > signing.properties <<'PROPERTIES'
-          storeFile=ci-debug.keystore
-          storePassword=android
-          keyAlias=androiddebugkey
-          keyPassword=android
-          PROPERTIES
+          printf '%s\n' \
+            'storeFile=ci-debug.keystore' \
+            'storePassword=android' \
+            'keyAlias=androiddebugkey' \
+            'keyPassword=android' > signing.properties
 
-      - name: Setup Gradle Cache
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build APK
         working-directory: loader
-        shell: bash
         run: |
           chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
 
-          ./gradlew \
-            --no-daemon \
-            --stacktrace \
-            --max-workers=2 \
-            assembleDebug
-
-      - name: Check APK Output
-        shell: bash
+      - name: Verify APK
         run: |
           find loader/app/build/outputs/apk \
-            -type f -name "*.apk" -print
-
+            -name "*.apk" -type f
           test -n "$(find loader/app/build/outputs/apk \
-            -type f -name "*.apk" -print -quit)"
+            -name "*.apk" -type f -print -quit)"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: GAMER-KING-ANDROID-APK
+          name: GAMER-KING-APK
           path: loader/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
