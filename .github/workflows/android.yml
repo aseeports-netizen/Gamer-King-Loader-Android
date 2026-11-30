@@ -1,45 +1,53 @@
-
-name: EV Android APK Build
+name: Build Android App
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Source
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v5
+      # 1. Java setup karein (Android builds ke liye zaroori)
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: ''
+      # 2. Android SDK aur command-line tools properly setup karein
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK and NDK
+      # 3. Zaroori Android packages install karein (version path hardcode kiye bina)
+      - name: Install Android SDK packages
         run: |
-          sdkmanager "platform-tools" "platforms;android-30" "build-tools;30.0.3" "ndk;22.0.7026061"
+          SDKMANAGER=""
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          else
+            FOUND_SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name "sdkmanager" -type f -executable 2>/dev/null | head -n 1)
+            SDKMANAGER="$FOUND_SDKMANAGER"
+          fi
 
-      - name: Grant Gradle Permission
-        run: chmod +x gradlew
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager nahi mila! ANDROID_HOME contents:"
+            ls -la "$ANDROID_HOME/cmdline-tools" || true
+            exit 1
+          fi
 
-      - name: Build Release APK
-        run: ./gradlew assembleRelease --stacktrace
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Upload APK
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: EV-APK
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: warn
+      # 4. Apna build command run karein
+      - name: Build with Gradle
+        run: ./gradlew assembleDebug
