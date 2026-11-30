@@ -1,5 +1,5 @@
 
-name: GAMER KING APK Builder
+name: Gamer King Android APK
 
 on:
   workflow_dispatch:
@@ -12,97 +12,45 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
 
     steps:
-      - name: Checkout Project
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Android SDK
-        shell: bash
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK and NDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          test -d "$ANDROID_HOME/cmdline-tools"
-          find "$ANDROID_HOME/cmdline-tools" \
-            -name sdkmanager -type f
-
-      - name: Install Android Packages
-        shell: bash
-        run: |
-          set -e
-
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
-            -name sdkmanager -type f | sort -V | tail -1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "SDK Manager not found"
-            exit 1
-          fi
-
-          yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" --licenses || true
-
-          "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
+          yes | sdkmanager --licenses
+          sdkmanager \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;25.2.9519653"
 
-      - name: Verify Project
+      - name: Check VBox Library
         run: |
-          test -f loader/gradlew
-          test -f loader/settings.gradle
-          test -f loader/build.gradle
+          test -f loader/app/libs/v-release.aar
+          unzip -p loader/app/libs/v-release.aar classes.jar \
+            | strings \
+            | grep -E 'com/vbox/VBoxCore.class|com/vbox/app/configuration/ClientConfiguration.class|com/vbox/core/system/api/MetaActivationManager.class'
 
-      - name: Create Debug Signing Key
-        working-directory: loader
-        run: |
-          keytool -genkeypair -v \
-            -keystore ci-debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-
-          printf '%s\n' \
-            'storeFile=ci-debug.keystore' \
-            'storePassword=android' \
-            'keyAlias=androiddebugkey' \
-            'keyPassword=android' > signing.properties
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build APK
+      - name: Build Debug APK
         working-directory: loader
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
-
-      - name: Verify APK
-        run: |
-          find loader/app/build/outputs/apk \
-            -name "*.apk" -type f
-          test -n "$(find loader/app/build/outputs/apk \
-            -name "*.apk" -type f -print -quit)"
+          ./gradlew --no-daemon clean assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: GAMER-KING-APK
+          name: Gamer-King-APK
           path: loader/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 7
