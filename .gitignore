@@ -1,0 +1,15 @@
+
+# Private signing credentials
+/signing.properties
+/keys/
+/local.properties
+
+# Generated build files
+/.gradle/
+/build/
+**/build/
+**/.cxx/
+
+loader/keys/
+loader/signing.properties
+loader/local.properties
