@@ -1,3 +1,4 @@
+
 name: Gamer King Android APK
 
 on:
@@ -18,7 +19,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -26,17 +27,26 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK and NDK
+      - name: Install SDK and NDK
         run: |
-          sdkmanager "platforms;android-35" \
-                     "build-tools;35.0.0" \
-                     "ndk;25.2.9519653"
+          yes | sdkmanager --licenses
+          sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;25.2.9519653"
+
+      - name: Check VBox Library
+        run: |
+          test -f loader/app/libs/v-release.aar
+          unzip -p loader/app/libs/v-release.aar classes.jar \
+            | strings \
+            | grep -E 'com/vbox/VBoxCore.class|com/vbox/app/configuration/ClientConfiguration.class|com/vbox/core/system/api/MetaActivationManager.class'
 
       - name: Build Debug APK
         working-directory: loader
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon clean assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
