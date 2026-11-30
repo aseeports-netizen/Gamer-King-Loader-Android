@@ -23,6 +23,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
@@ -35,6 +36,63 @@ jobs:
             "build-tools;35.0.0" \
             "ndk;25.2.9519653"
 
+      - name: Fix String Resources
+        working-directory: loader
+        run: |
+          python3 - <<'PY'
+          import re
+          import os
+          import zipfile
+          import tempfile
+
+          targets = [
+              "filebeanitem_dir_detail_mlh",
+              "tips_path_jump_error_exceeds_default_path_mlh"
+          ]
+
+          def patch(data):
+              text = data.decode("utf-8")
+              for name in targets:
+                  pattern = (
+                      r'<string\s+name="' + re.escape(name) +
+                      r'"(?![^>]*\bformatted=)'
+                  )
+                  text = re.sub(
+                      pattern,
+                      lambda m: m.group(0) + ' formatted="false"',
+                      text
+                  )
+              return text.encode("utf-8")
+
+          # App resources
+          for root, dirs, files in os.walk("app/src/main/res"):
+              for filename in files:
+                  if filename.endswith(".xml"):
+                      path = os.path.join(root, filename)
+                      with open(path, "rb") as f:
+                          data = f.read()
+                      with open(path, "wb") as f:
+                          f.write(patch(data))
+
+          # Patch dependency AAR resources
+          aar = "app/libs/v-release.aar"
+          if os.path.isfile(aar):
+              fd, temp = tempfile.mkstemp(suffix=".aar")
+              os.close(fd)
+
+              with zipfile.ZipFile(aar, "r") as src:
+                  with zipfile.ZipFile(temp, "w") as dst:
+                      for item in src.infolist():
+                          data = src.read(item.filename)
+                          if item.filename.endswith(".xml"):
+                              data = patch(data)
+                          dst.writestr(item, data)
+
+              os.replace(temp, aar)
+
+          print("Resource formatting patch completed.")
+          PY
+
       - name: Check VBox Library
         run: |
           test -f loader/app/libs/v-release.aar
@@ -46,7 +104,32 @@ jobs:
         working-directory: loader
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon clean assembleDebug
+          ./gradlew --no-daemon clean processDebugGoogleServices
+
+          python3 - <<'PY'
+          import os
+          import re
+
+          path = "app/build/generated/res/google-services/debug/values/values.xml"
+
+          if os.path.isfile(path):
+              with open(path, "rb") as f:
+                  data = f.read()
+
+              names = [
+                  b"filebeanitem_dir_detail_mlh",
+                  b"tips_path_jump_error_exceeds_default_path_mlh"
+              ]
+
+              for name in names:
+                  pattern = rb'(<string\s+name="' + name + rb'")(?![^>]*\bformatted=)'
+                  data = re.sub(pattern, rb'\1 formatted="false"', data)
+
+              with open(path, "wb") as f:
+                  f.write(data)
+          PY
+
+          ./gradlew --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
