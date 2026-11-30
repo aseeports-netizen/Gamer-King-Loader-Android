@@ -20,7 +20,7 @@
 #include <openssl/md5.h>
 #include "StrEnc.h"
 #include "json.hpp"
-#include "oxorany/oxorany.h"
+#include "Oxorany/oxorany.h"
 std::string g_Token, g_Auth;
 bool bValid = false;
 std::string errorMsg;
