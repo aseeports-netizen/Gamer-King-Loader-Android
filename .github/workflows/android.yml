@@ -18,55 +18,60 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
 
-      - name: Locate Android SDK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK Licenses
+        shell: bash
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          set -e
+          yes | sdkmanager --licenses || true
 
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-
-          SDKMANAGER=$(find "$SDK/cmdline-tools" \
-            -type f -name sdkmanager 2>/dev/null | sort -V | tail -1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            exit 1
-          fi
-
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-
-      - name: Install Android Packages
+      - name: Install Android SDK and NDK
+        shell: bash
         run: |
-          yes | "$SDKMANAGER" --licenses || true
+          set -e
 
-          "$SDKMANAGER" --install \
+          sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;33.0.1" \
             "build-tools;35.0.0" \
             "ndk;25.2.9519653"
 
+          echo "Android SDK installation completed"
+
+      - name: Verify SDK
+        run: |
+          sdkmanager --list_installed
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -d "$ANDROID_HOME/build-tools/33.0.1"
+          test -d "$ANDROID_HOME/ndk/25.2.9519653"
+
       - name: Check VBox Library
         run: |
           test -f loader/app/libs/v-release.aar
+
           unzip -p loader/app/libs/v-release.aar classes.jar \
             > /tmp/vbox-classes.jar
+
           test -s /tmp/vbox-classes.jar
+
+          strings /tmp/vbox-classes.jar | grep -E \
+            'com/vbox/VBoxCore|ClientConfiguration|MetaActivationManager' || true
 
       - name: Build Debug APK
         working-directory: loader
+        shell: bash
         run: |
+          set -o pipefail
           chmod +x gradlew
           ./gradlew --no-daemon clean assembleDebug --stacktrace
 
